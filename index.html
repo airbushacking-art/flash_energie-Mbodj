@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>Flash Energie & Mbodj et Fréres - Devis / Factures</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+
+<style>
+body{font-family:Arial;background:#eef5ff;margin:0;padding:12px;color:#003b73}
+h1{text-align:center}
+.container{background:#fff;max-width:1000px;margin:auto;padding:15px;border-radius:10px}
+label{font-weight:bold;display:block;margin-top:8px}
+input,select{width:100%;padding:8px;border-radius:6px;border:1px solid #aac7ff}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+.col{flex:1;min-width:220px}
+.btn{padding:8px 14px;border:none;border-radius:6px;background:#0057A8;color:#fff;cursor:pointer}
+.btn.danger{background:#d60000}
+table{width:100%;border-collapse:collapse;margin-top:10px}
+th,td{border:1px solid #d9eaff;padding:8px;text-align:center}
+th{background:#0057A8;color:#fff}
+.section{margin-top:25px}
+.doc-box{background:#f2f8ff;padding:10px;border-radius:8px;margin-bottom:8px;
+display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap}
+#receipt{width:820px;background:#fff;padding:20px}
+</style>
+</head>
+
+<body>
+
+<h1>
+Flash Energie & Mbodj et Fréres<br>
+<small>Tel : 71 126 54 69 / 77 642 56 08</small>
+</h1>
+
+<div class="container">
+
+<div class="row">
+  <div class="col">
+    <label>Nom du document</label>
+    <input id="docName">
+  </div>
+  <div class="col">
+    <label>Type</label>
+    <select id="docType">
+      <option value="devis">Devis</option>
+      <option value="facture">Facture</option>
+    </select>
+  </div>
+</div>
+
+<div class="row">
+  <div class="col">
+    <label>Client</label>
+    <input id="client">
+  </div>
+  <div class="col">
+    <label>Date</label>
+    <input type="date" id="date">
+  </div>
+</div>
+
+<h3>Matériels</h3>
+
+<table>
+<thead>
+<tr>
+<th>Désignation</th>
+<th>Qté</th>
+<th>Prix</th>
+<th>Total</th>
+<th></th>
+</tr>
+</thead>
+<tbody id="itemsBody"></tbody>
+</table>
+
+<button class="btn" onclick="addRow()">➕ Ajouter ligne</button>
+
+<label>Main d'œuvre</label>
+<input type="number" id="mainWork" value="0" oninput="calc()">
+
+<p style="text-align:right;font-weight:bold">
+Total matériel : <span id="totalMateriel">0</span> FCFA<br>
+Main d'œuvre : <span id="totalMain">0</span> FCFA<br>
+TOTAL : <span id="grandTotal">0</span> FCFA
+</p>
+
+<button class="btn" onclick="saveDoc()">💾 Enregistrer</button>
+</div>
+
+<!-- ================= HISTORIQUE ================= -->
+<div class="container section">
+<h2>📋 Historique des devis</h2>
+<div id="historyDevis"></div>
+
+<h2>🧾 Historique des factures</h2>
+<div id="historyFacture"></div>
+</div>
+
+<!-- ================= PDF ================= -->
+<div id="receipt" style="display:none">
+
+<img src="mb.png" style="width:100%;max-height:140px;object-fit:contain">
+
+<p style="text-align:center;font-weight:bold">
+Flash Energie - Mbodj et Fréres / Electricité Bâtiment<br>
+Vente & Installation : Matériels d'électricité <br>
+Solaire Eolienne - Climatisation 
+Tel : 71 126 54 69 / 77 642 56 08
+</p>
+
+<h3 id="receiptTitle" style="text-align:center"></h3>
+<div id="pdfContent"></div>
+
+</div>
+
+<script>
+const qs=id=>document.getElementById(id);
+const STORAGE="docs_storage_v1";
+const COUNTER="ref_counter";
+
+/* ===== Référence auto 01 ===== */
+function generateRef(type){
+ let c=JSON.parse(localStorage.getItem(COUNTER)||'{"DEVIS":0,"FACT":0}');
+ if(type==="devis"){c.DEVIS++;localStorage.setItem(COUNTER,JSON.stringify(c));return "DEVIS-"+String(c.DEVIS).padStart(2,"0");}
+ c.FACT++;localStorage.setItem(COUNTER,JSON.stringify(c));return "FACT-"+String(c.FACT).padStart(2,"0");
+}
+
+/* ===== Nombre en lettres ===== */
+function numberToWordsFR(n){
+ const u=["","un","deux","trois","quatre","cinq","six","sept","huit","neuf"];
+ const d=["","dix","vingt","trente","quarante","cinquante","soixante","soixante-dix","quatre-vingt","quatre-vingt-dix"];
+ if(n<10)return u[n];
+ if(n<100)return d[Math.floor(n/10)]+" "+u[n%10];
+ if(n<1000)return u[Math.floor(n/100)]+" cent "+numberToWordsFR(n%100);
+ if(n<1000000)return numberToWordsFR(Math.floor(n/1000))+" mille "+numberToWordsFR(n%1000);
+ return n;
+}
+
+/* ===== Extraire chiffre quantité ===== */
+function extractNumber(v){
+ let n=parseFloat(v);
+ return isNaN(n)?0:n;
+}
+
+/* ===== Lignes ===== */
+function addRow(){
+ let tr=document.createElement("tr");
+ tr.innerHTML=`
+ <td><input></td>
+ <td><input placeholder="ex: 10 m, 5 pièces"></td>
+ <td><input type="number" value="0"></td>
+ <td class="lineTotal">0</td>
+ <td><button class="btn danger" onclick="this.closest('tr').remove();calc()">🗑</button></td>`;
+ qs("itemsBody").appendChild(tr);
+ tr.querySelectorAll("input").forEach(i=>i.oninput=calc);
+ calc();
+}
+
+function calc(){
+ let t=0;
+ document.querySelectorAll("#itemsBody tr").forEach(r=>{
+  let q=extractNumber(r.children[1].children[0].value);
+  let p=parseFloat(r.children[2].children[0].value)||0;
+  let tt=q*p;
+  r.querySelector(".lineTotal").textContent=tt;
+  t+=tt;
+ });
+ let m=parseFloat(qs("mainWork").value)||0;
+ qs("totalMateriel").textContent=t;
+ qs("totalMain").textContent=m;
+ qs("grandTotal").textContent=t+m;
+}
+
+/* ===== Sauvegarde ===== */
+function saveDoc(){
+ let ref=generateRef(qs("docType").value);
+ let items=[];
+ document.querySelectorAll("#itemsBody tr").forEach(r=>{
+  items.push({
+   d:r.children[0].children[0].value,
+   q:r.children[1].children[0].value,
+   p:r.children[2].children[0].value
+  });
+ });
+ let doc={
+  id:Date.now(),ref,
+  type:qs("docType").value,
+  name:qs("docName").value,
+  client:qs("client").value,
+  date:qs("date").value,
+  items,
+  mat:qs("totalMateriel").textContent,
+  main:qs("totalMain").textContent,
+  total:qs("grandTotal").textContent
+ };
+ let l=JSON.parse(localStorage.getItem(STORAGE)||"[]");
+ l.push(doc);
+ localStorage.setItem(STORAGE,JSON.stringify(l));
+ location.reload();
+}
+
+/* ===== Historique ===== */
+function renderHistory(){
+ let l=JSON.parse(localStorage.getItem(STORAGE)||"[]");
+ qs("historyDevis").innerHTML="";
+ qs("historyFacture").innerHTML="";
+ l.forEach(d=>{
+  let box=document.createElement("div");
+  box.className="doc-box";
+  box.innerHTML=`
+  <div><b>${d.ref}</b><br>${d.client} – ${d.total} FCFA</div>
+  <div>
+   <button class="btn" onclick="pdf(${d.id})">⬇️</button>
+   <button class="btn danger" onclick="del(${d.id})">🗑</button>
+  </div>`;
+  (d.type==="devis"?qs("historyDevis"):qs("historyFacture")).appendChild(box);
+ });
+}
+
+function del(id){
+ let l=JSON.parse(localStorage.getItem(STORAGE)||"[]");
+ l=l.filter(x=>x.id!=id);
+ localStorage.setItem(STORAGE,JSON.stringify(l));
+ renderHistory();
+}
+
+/* ===== PDF multi-pages ===== */
+async function pdf(id){
+ let d=JSON.parse(localStorage.getItem(STORAGE)).find(x=>x.id==id);
+
+ qs("receiptTitle").textContent=d.ref+" – "+d.name;
+ qs("pdfContent").innerHTML=`
+ <table width="100%" border="1" cellpadding="6">
+ <tr><td><b>Réf</b> ${d.ref}</td><td><b>Date</b> ${d.date}</td></tr>
+ <tr><td colspan="2"><b>Client :</b> ${d.client}</td></tr></table><br>
+
+ <table width="100%" border="1" cellpadding="6">
+ <tr><th>Désignation</th><th>Qté</th><th>PU</th><th>Total</th></tr>
+ ${d.items.map(i=>`<tr><td>${i.d}</td><td>${i.q}</td><td>${i.p}</td><td>${extractNumber(i.q)*i.p}</td></tr>`).join("")}
+ </table><br>
+
+ <table width="100%" border="1" cellpadding="6">
+ <tr><td>Total matériel</td><td>${d.mat} FCFA</td></tr>
+ <tr><td>Main d'œuvre</td><td>${d.main} FCFA</td></tr>
+ <tr><td><b>Total général</b></td><td><b>${d.total} FCFA</b></td></tr>
+ </table>
+
+ <p><b>Arrêté le présent devis à la somme de :</b> ${numberToWordsFR(Number(d.total))} francs CFA</p>
+
+ <p style="text-align:center;margin-top:40px">
+ _________________________<br>
+ <b>Signature</b>
+ </p>
+ `;
+
+ qs("receipt").style.display="block";
+
+ const canvas=await html2canvas(qs("receipt"),{scale:2});
+ const img=canvas.toDataURL("image/png");
+ const pdf=new jspdf.jsPDF("p","pt","a4");
+
+ const pageHeight=pdf.internal.pageSize.height;
+ const pageWidth=pdf.internal.pageSize.width;
+ let imgHeight=canvas.height*pageWidth/canvas.width;
+ let heightLeft=imgHeight;
+ let position=0;
+
+ pdf.addImage(img,"PNG",0,position,pageWidth,imgHeight);
+ heightLeft-=pageHeight;
+
+ while(heightLeft>0){
+  position-=pageHeight;
+  pdf.addPage();
+  pdf.addImage(img,"PNG",0,position,pageWidth,imgHeight);
+  heightLeft-=pageHeight;
+ }
+
+ pdf.save(d.ref+".pdf");
+ qs("receipt").style.display="none";
+}
+
+window.onload=()=>{
+ qs("date").valueAsDate=new Date();
+ addRow();
+ renderHistory();
+}
+</script>
+
+</body>
+</html>
